@@ -1237,8 +1237,10 @@ function openAccountEdit(ai){
   $('#sheet').innerHTML=`
   <div class="grab"></div>
   <h2>${a.name} · ${mKey(mi)}<button class="close" onclick="closeSheet()">✕</button></h2>
-  <div class="flabel">원금 입금 추가 (현재 누적 ${fmt(a.deps[mi]||0)}원)</div>
+  <div class="flabel">이번 달 입금 추가 (이번 달 기존 입금 ${fmt((a.deps[mi]||0)-(mi>0?(a.deps[mi-1]||0):0))}원)</div>
   <div class="frow"><input type="number" id="accDep" placeholder="추가 입금액 (없으면 비움)"></div>
+  <div class="flabel">누적 원금 (직접 수정 가능 · 이후 달에도 반영)</div>
+  <div class="frow"><input type="number" id="accDepTotal" value="${a.deps[mi]||0}"></div>
   <div class="flabel">이번 달 평가금</div>
   <div class="frow"><input type="number" id="accVal" placeholder="입력전" value="${a.vals[mi]??''}"></div>
   <button class="save-btn" onclick="saveAccount()">저장</button>`;
@@ -1246,8 +1248,15 @@ function openAccountEdit(ai){
 }
 function saveAccount(){
   const a=ACCOUNTS[editAccIdx], mi=investMonthIdx;
+  const before=a.deps[mi]||0;
   const add=+$('#accDep').value||0;
-  if(add)for(let i=mi;i<a.deps.length;i++)a.deps[i]+=add;
+  if(add)for(let i=mi;i<a.deps.length;i++)a.deps[i]=(a.deps[i]||0)+add;
+  /* 누적 원금 직접 수정: 추가 입금과 별개로 값이 바뀌었으면 차액을 이후 달까지 반영 */
+  const tot=$('#accDepTotal').value;
+  if(tot!==''&&+tot!==before+add){
+    const diff=+tot-(a.deps[mi]||0);
+    for(let i=mi;i<a.deps.length;i++)a.deps[i]=(a.deps[i]||0)+diff;
+  }
   const v=$('#accVal').value;
   if(v!=='')a.vals[mi]=+v;
   closeSheet();toast('저장되었습니다');render();
@@ -1743,7 +1752,7 @@ function openManual(id){
   $('#sheet').innerHTML=`
   <div class="grab"></div>
   <h2>${editId?'거래 수정':'수동 입력'}<button class="close" onclick="closeSheet()">✕</button></h2>
-  <div class="frow"><input type="date" id="mDate" value="${t?t.date:'2026-07-16'}"><input type="number" id="mAmt" placeholder="금액" value="${t?t.amount:''}"></div>
+  <div class="frow"><input type="date" id="mDate" value="${t?t.date:TODAY}"><input type="number" id="mAmt" placeholder="금액" value="${t?t.amount:''}"></div>
   <div class="frow"><input type="text" id="mDesc" placeholder="적요" value="${t?t.desc:''}"></div>
   <div class="frow">
     <select id="mCat"><option value="">지출구분 선택</option>${CATS.map(c=>`<option value="${c.name}" ${t&&t.category===c.name?'selected':''}>${c.short}</option>`).join('')}</select>
