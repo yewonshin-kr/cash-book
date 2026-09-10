@@ -360,12 +360,17 @@ let ACCOUNTS=[];
 /* ISA 하위 항목 — 개별 원금·평가금·월배당·보유수량. null = 입력전 */
 let ISA_ITEMS=[];
 const itemCumDiv=(it,mi)=>it.divBase+it.divs.slice(0,mi+1).reduce((s,v)=>s+(v||0),0);
+/* ISA 계좌의 누적배당은 계좌에 고정 저장된 값이 아니라 하위 항목의 월별 배당을 실시간 합산 */
+const accountCumDiv=(a,mi)=>{
+  if(a.isa)return ISA_ITEMS.reduce((s,it)=>s+itemCumDiv(it,mi),0);
+  return a.cumDiv||0;
+};
 /* 실수익률 = (평가금 + 누적배당 − 원금) / 원금 · 입력전(null)이면 null */
 const itemRate=(it,mi)=>(it.vals[mi]==null||!it.deps[mi])?null:((it.vals[mi]+itemCumDiv(it,mi)-it.deps[mi])/it.deps[mi]*100);
-const accRate=(a,mi)=>a.vals[mi]==null?null:((a.vals[mi]+a.cumDiv-a.deps[mi])/a.deps[mi]*100);
+const accRate=(a,mi)=>a.vals[mi]==null?null:((a.vals[mi]+accountCumDiv(a,mi)-a.deps[mi])/a.deps[mi]*100);
 const invTotVal=mi=>{const e=ACCOUNTS.filter(a=>a.vals[mi]!=null);return e.length?e.reduce((s,a)=>s+a.vals[mi],0):null;};
 const invTotDep=mi=>ACCOUNTS.reduce((s,a)=>s+(a.deps[mi]||0),0);
-const invTotDiv=()=>ACCOUNTS.reduce((s,a)=>s+a.cumDiv,0);
+const invTotDiv=mi=>ACCOUNTS.reduce((s,a)=>s+accountCumDiv(a,mi),0);
 const fmtV=v=>v==null?'<span class="pre">입력</span>':fmt(v)+'원';
 const fmtR=r=>r==null?'<span style="color:var(--sub)">-</span>':`<b class="${r>=0?'pos':'neg'}">${r>=0?'+':''}${r.toFixed(1)}%</b>`;
 /* 투자 그래프 라벨: 0,000만 (소수점 없음) */
@@ -631,7 +636,7 @@ function viewHome(){
 
   ${(()=>{
     const L=MLABELS.length-2; /* 지난달 */
-    const iv=invTotVal(L), id=invTotDep(L), ir=iv==null?null:((iv+invTotDiv()-id)/id*100);
+    const iv=invTotVal(L), id=invTotDep(L), ir=iv==null?null:((iv+invTotDiv(L)-id)/id*100);
     const divYear=MLABELS.reduce((s,_,i)=>s+ISA_ITEMS.reduce((a,it)=>a+(it.divs[i]||0),0),0);
     return `
   <div class="sect">투자 <span class="more" onclick="go('invest')">전체 ›</span></div>
@@ -1065,7 +1070,7 @@ function viewInvest(){
 function viewInvestMonth(){
   const mi=investMonthIdx;
   ensureMonthIdx(mi);
-  const dep=invTotDep(mi),val=invTotVal(mi),div=invTotDiv();
+  const dep=invTotDep(mi),val=invTotVal(mi),div=invTotDiv(mi);
   const rate=val==null?null:((val+div-dep)/dep*100);
   return `
   <div class="month-row">
@@ -1086,7 +1091,7 @@ function viewInvestMonth(){
         <b style="font-size:14.5px;cursor:pointer" onclick="openAccountDetail(${ai})">${a.name}<span class="tag">${a.tag}</span> <span class="goarr">›</span></b>
         <b style="font-size:15px;cursor:pointer" onclick="openAccountEdit(${ai})">${fmtV(a.vals[mi])}</b>
       </div>
-      <div class="btm" style="cursor:pointer" onclick="openAccountEdit(${ai})"><span>원금 ${fmt(a.deps[mi]||0)}원${a.cumDiv?` · 누적배당 ${fmt(a.cumDiv)}원`:''}</span><span class="rate">${fmtR(r)}</span></div>
+      <div class="btm" style="cursor:pointer" onclick="openAccountEdit(${ai})"><span>원금 ${fmt(a.deps[mi]||0)}원${accountCumDiv(a,mi)?` · 누적배당 ${fmt(accountCumDiv(a,mi))}원`:''}</span><span class="rate">${fmtR(r)}</span></div>
     </div>
     ${a.isa?`<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:4px">
       ${ISA_ITEMS.map((it,ii)=>{const ir=itemRate(it,mi);
@@ -1107,7 +1112,7 @@ function viewInvestMonth(){
 /* 투자 — 연간 통계 */
 function viewInvestYear(){
   let li=-1; MLABELS.forEach((_,i)=>{if(invTotVal(i)!=null)li=i;});
-  const val=li>=0?invTotVal(li):null, dep=invTotDep(li>=0?li:0), div=invTotDiv();
+  const val=li>=0?invTotVal(li):null, dep=invTotDep(li>=0?li:0), div=li>=0?invTotDiv(li):0;
   const rate=val==null?null:((val+div-dep)/dep*100);
   const maxV=Math.max(...MLABELS.map((_,i)=>invTotVal(i)||0),1);
   const divMonth=i=>ISA_ITEMS.reduce((s,it)=>s+(it.divs[i]||0),0);
@@ -1146,7 +1151,7 @@ function viewAccountDetail(){
     <h3>현재 평가금 <span class="sub">${mKey(mi)}</span></h3>
     <div class="big-num">${a.vals[mi]==null?'-':fmt(a.vals[mi])+'원'}</div>
     <div style="display:flex;gap:16px;margin-top:8px;font-size:12.5px">
-      <span class="sub">원금 ${fmt(a.deps[mi]||0)}원${a.cumDiv?` · 누적배당 ${fmt(a.cumDiv)}원`:''}</span>
+      <span class="sub">원금 ${fmt(a.deps[mi]||0)}원${accountCumDiv(a,mi)?` · 누적배당 ${fmt(accountCumDiv(a,mi))}원`:''}</span>
       ${r!=null?`<span style="color:${r>=0?'#8fd4ac':'#f0a8a8'};font-weight:700">${r>=0?'+':''}${r.toFixed(1)}%</span>`:''}
     </div>
   </div>
