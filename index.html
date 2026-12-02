@@ -133,7 +133,18 @@ tr.unclass select.catsel{border-color:var(--amber);background:#fffdf6}
 .chart .col i{width:100%;max-width:26px;border-radius:3px 3px 1px 1px;background:var(--accent);display:block}
 .chart .col span{font-size:10px;color:var(--sub);font-weight:600}
 .chart .col .cv{font-size:9px;font-weight:700;color:var(--sub);letter-spacing:-.2px;white-space:nowrap}
-.chart .col{cursor:pointer}
+.chart .col{cursor:pointer;min-width:0}
+.chart .col span{white-space:nowrap}
+.chart .col i{flex-shrink:0}
+.chart-scroll{overflow-x:auto;overflow-y:hidden;max-width:100%;padding-bottom:8px;touch-action:pan-x pan-y;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#cfdcd4 transparent}
+.chart-scroll .chart{min-width:100%;width:max-content;gap:6px}
+.chart-scroll .chart .col{flex:1 0 48px;min-width:48px;width:48px}
+.chart-scroll .chart .col .cv{font-size:10px}
+.chart-scroll .chart .col i{max-width:26px}
+.chart-scroll-hint{font-size:10.5px;color:var(--sub);text-align:right;margin-top:4px}
+.annual-plot{position:relative;width:100%;height:100%;flex:1;min-height:0}
+.annual-plot i{position:absolute;left:50%;transform:translateX(-50%);width:26px!important}
+.annual-plot .zero-line{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
 /* asset */
 .acct{padding:12px 0;border-bottom:1px solid var(--line)}
 .acct:last-child{border-bottom:0}
@@ -456,7 +467,7 @@ function workAvg(w){
 const kfmt=n=>n===0?'0':(n>=100000000?(n/100000000).toFixed(1)+'억':(n/10000).toFixed(1)+'만');
 
 /* ============ 상태 ============ */
-let REPORT_NOTES={};
+let REPORT_NOTES={}, REPORT_DONE={}, REPORT_SALARY={};
 let tab='home',sortKey='date',sortDir=-1,royaltyWork=null,royaltySeg='monthly',royaltyMonthIdx=MLABELS.length-1,settleIdx=Math.max(0,idxOfYm(TODAY.slice(0,7))-1),royaltyYear=TODAY.slice(0,4),settleSeg='report',listMonthIdx=MLABELS.length-1,investMonthIdx=MLABELS.length-2,investItem=null,investAcc=null,yearCat=null,investSeg='month';
 
 const $=s=>document.querySelector(s);
@@ -474,6 +485,12 @@ function render(){
   else if(tab==='invest')m.innerHTML=investItem!==null?viewInvestItem():investAcc!==null?viewAccountDetail():viewInvest();
   else if(tab==='royalty')m.innerHTML=royaltyWork?viewWorkDetail():viewRoyalty();
   else if(tab==='settings')m.innerHTML=viewSettings();
+  m.querySelectorAll('.chart').forEach(chart=>{
+    if(chart.children.length<=6)return;
+    const wrap=document.createElement('div');wrap.className='chart-scroll';wrap.tabIndex=0;wrap.setAttribute('aria-label','월별 그래프, 좌우 스크롤');
+    chart.before(wrap);wrap.appendChild(chart);
+    const hint=document.createElement('div');hint.className='chart-scroll-hint';hint.textContent='좌우로 밀어 전체 보기 ↔';wrap.after(hint);
+  });
   /* 스크롤 위치 유지 — 페이지 전환 시에만 scrollTop() 호출 */
 }
 function scrollTop(){window.scrollTo(0,0);}
@@ -506,7 +523,7 @@ window.addEventListener('popstate',()=>{
   render(); scrollTop();
 });
 function go(t){
-  if(t==='settle'){settleSeg='month';t='home';if(tab==='home'){render();scrollTop();return;}}
+  if(t==='settle'){settleSeg='report';t='home';if(tab==='home'){render();scrollTop();return;}}
   if(t===tab&&!royaltyWork&&investItem===null&&investAcc===null)return;
   pushHist();
   tab=t;if(t!=='royalty')royaltyWork=null;if(t!=='invest'){investItem=null;investAcc=null;}render();scrollTop();
@@ -788,23 +805,30 @@ function setCat(id,v){TXNS.find(x=>x.id===id).category=v;editCatId=null;toast(v?
 function setSseg(s){settleSeg=s;render();scrollTop();}
 
 
-function reportSeg(){return `<div class="seg">${[['report','월간 회고'],['year','연간 회고'],['month','결산 입력']].map(([k,n])=>`<button class="${settleSeg===k?'on':''}" onclick="setSseg('${k}')">${n}</button>`).join('')}</div>`;}
+function reportSeg(){return `<div class="seg">${[['report','월간 회고'],['year','연간 회고']].map(([k,n])=>`<button class="${settleSeg===k?'on':''}" onclick="setSseg('${k}')">${n}</button>`).join('')}</div>`;}
 const reportEsc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function reportData(i){
  const inc=INCOMES[mKey(i)]||{salary:0,etc:[]};
  const savings=SAVINGS.filter(x=>savActive(x,ymOf(i)));
  const sum=xs=>xs.reduce((a,x)=>a+savAmount(x,ymOf(i)),0);
- return {salary:inc.salary||0,etc:inc.etc.reduce((a,x)=>a+x.amount,0),royalty:monthDeposit(i),living:liveLiving(i),fixed:fixedInMonth(i).reduce((a,x)=>a+x.amount,0),saving:sum(savings.filter(x=>x.type!=='투자원금')),investment:sum(savings.filter(x=>x.type==='투자원금'))};
+ const positive=xs=>xs.reduce((a,x)=>a+Math.max(0,savAmount(x,ymOf(i))),0);
+ const refund=savings.reduce((a,x)=>a+Math.max(0,-savAmount(x,ymOf(i))),0);
+ return {refund,paidSaving:positive(savings.filter(x=>x.type!=='투자원금')),paidInvestment:positive(savings.filter(x=>x.type==='투자원금')),salary:inc.salary||0,etc:inc.etc.reduce((a,x)=>a+x.amount,0),royalty:monthDeposit(i),living:liveLiving(i),fixed:fixedInMonth(i).reduce((a,x)=>a+x.amount,0),saving:sum(savings.filter(x=>x.type!=='투자원금')),investment:sum(savings.filter(x=>x.type==='투자원금'))};
 }
 function reportRow(k,v){return `<div class="setrow"><span class="lbl">${k}</span><span class="val">${v}</span></div>`;}
 function reportMoney(v){return fmt(v)+'원';}
 function reportJump(t){if(t==='list')listMonthIdx=settleIdx;if(t==='invest'){investMonthIdx=settleIdx;investSeg='month';}if(t==='royalty'){royaltyMonthIdx=settleIdx;royaltySeg='monthly';}go(t);}
 function openReportNote(){const key=ymOf(settleIdx);$('#sheet').innerHTML=`<div class="grab"></div><h2>${mFull(settleIdx)} 회고 메모<button class="close" onclick="closeSheet()">✕</button></h2><textarea class="paste" id="reportMemo" style="min-height:140px" placeholder="이번 달 기억하고 싶은 경제활동">${reportEsc(REPORT_NOTES[key]||'')}</textarea><button class="save-btn" onclick="saveReportNote()">저장</button>`;openSheetEl();}
 function saveReportNote(){const v=$('#reportMemo').value.trim();const key=ymOf(settleIdx);if(v)REPORT_NOTES[key]=v;else delete REPORT_NOTES[key];closeSheet();toast('회고 메모 저장 완료');render();}
+function toggleReportDone(){const k=ymOf(settleIdx);if(!REPORT_DONE[k]&&!confirm('이 달의 입력을 완료하셨나요? 완료된 월만 소비 비교에 사용됩니다.'))return;REPORT_DONE[k]=!REPORT_DONE[k];toast('회고 상태 변경');render();}
+function openYearEtc(y,end){const rows=yearIdxsAll(y).filter(i=>i<=end).flatMap(i=>(INCOMES[mKey(i)]?.etc||[]).map(e=>reportRow(mKey(i)+' · '+reportEsc(e.name),reportMoney(e.amount))));$('#sheet').innerHTML=`<div class="grab"></div><h2>${y}년 기타 수입 상세<button class="close" onclick="closeSheet()">✕</button></h2>${rows.join('')||'<div class="note">기록 없음</div>'}`;openSheetEl();}
+function openReportManage(kind){const saving=kind==='saving',ym=ymOf(settleIdx),items=saving?SAVINGS.filter(x=>savActive(x,ym)):fixedInMonth(settleIdx);$('#sheet').innerHTML=`<div class="grab"></div><h2>${saving?'저축·투자':'고정지출'} 수정<button class="close" onclick="closeSheet()">✕</button></h2>${items.map(x=>`<div class="setrow" style="cursor:pointer" onclick="${saving?'openSavingEdit':'openFixedEdit'}(${(saving?SAVINGS:FIXED).indexOf(x)})"><span class="lbl">${reportEsc(saving?x.inst+' '+x.type:x.name)}</span><span class="val">${reportMoney(saving?savAmount(x,ym):x.amount)} ›</span></div>`).join('')}<button class="save-btn" style="margin-top:12px" onclick="${saving?'openSavingEdit':'openFixedEdit'}()">＋ 등록</button></div>`;openSheetEl();}
 function viewMonthlyReport(){
- const i=settleIdx,d=reportData(i),total=d.salary+d.etc+d.royalty;
+ const i=settleIdx;ensureMonthIdx(i);const d=reportData(i),total=d.salary+d.etc+d.royalty;
+ const done=!!REPORT_DONE[ymOf(i)], salaryKnown=!!REPORT_SALARY[ymOf(i)]||d.salary!==0||done;
+ const inc=INCOMES[mKey(i)]||{salary:0,etc:[]};
  const has=i=>TXNS.some(t=>txnM(t)===i&&t.category!=='인세 지출');
- const prev=Array.from({length:6},(_,j)=>i-6+j).filter(j=>j>=PAST_MIN&&has(j));
+ const prev=Array.from({length:6},(_,j)=>i-6+j).filter(j=>j>=PAST_MIN&&has(j)&&REPORT_DONE[ymOf(j)]);
  const avg=prev.length?prev.reduce((a,j)=>a+liveLiving(j),0)/prev.length:null;
  const diff=avg===null?null:d.living-avg;
  const cats=new Map(liveCats(i));const past=new Map();prev.forEach(j=>liveCats(j).forEach(([k,v])=>past.set(k,(past.get(k)||0)+v/prev.length)));
@@ -814,15 +838,16 @@ function viewMonthlyReport(){
  const y=yi.map(reportData),sum=k=>y.reduce((a,x)=>a+x[k],0);
  const uc=TXNS.filter(t=>txnM(t)===i&&!t.category).length;
  return `${reportSeg()}<div class="month-row"><button onclick="swipeMonth(-1)">‹</button><span class="mlabel" onclick="openMonthPicker('settle')">${mFull(i)} ▾</span><button onclick="swipeMonth(1)">›</button></div>
- <div class="card hero"><h3>이번 달 수입 · 입금 기준</h3><div class="big-num">${reportMoney(total)}</div><div class="hrow"><span>월급</span><b>${reportMoney(d.salary)}</b></div><div class="hrow"><span>기타 수입</span><b>${reportMoney(d.etc)}</b></div><div class="hrow"><span>인세 입금</span><b>${reportMoney(d.royalty)}</b></div></div>
- <div class="card"><h3>이번 달 생활비 <span class="more" onclick="reportJump('list')">상세 ›</span></h3><div class="big-num">${has(i)?reportMoney(d.living):'미입력'}</div><div class="sub" style="margin-top:5px">${has(i)&&diff!==null?`최근 ${prev.length}개 기록월 평균 ${reportMoney(avg)} 대비 ${diff>0?'+':''}${reportMoney(diff)}`:'비교할 기록이 부족해요'}</div><div class="chart">${trend.map(j=>`<div class="col" onclick="setSettle(${j})"><span class="cv">${has(j)?kfmt(liveLiving(j)):'—'}</span><i style="height:${has(j)?Math.max(3,liveLiving(j)/mx*100):3}%;background:${j===i?'var(--accent)':'#cfdcd4'}"></i><span>${+ymOf(j).slice(5,7)}월</span></div>`).join('')}</div>${has(i)&&prev.length?`<h3 style="margin-top:16px">평소와 달랐던 지출</h3>${changes.map(([k,v])=>reportRow(reportEsc(k),`<span class="${v>0?'neg':'pos'}">${v>0?'+':''}${reportMoney(v)}</span>`)).join('')||'<div class="sub">큰 변화 없음</div>'}`:''}${uc?`<div class="note">미분류 ${uc}건 · 분류 후 비교가 더 정확해져요</div>`:''}</div>
- <div class="card"><h3>이번 달 저축·투자 <span class="more" onclick="setSseg('month')">입력 ›</span></h3><div class="big-num">${reportMoney(d.saving+d.investment)}</div>${reportRow('저축 순납입',reportMoney(d.saving))}${reportRow('투자 순납입',reportMoney(d.investment))}${reportRow('고정지출',reportMoney(d.fixed))}${reportRow('월급·기타 수입 기준 잔여액',reportMoney(d.salary+d.etc-d.saving-d.investment-d.fixed-d.living))}<div class="sub" style="margin-top:8px">만기 회수액 차감 · 인세 통장 별도 관리</div></div>
- <div class="card"><h3>${ymOf(i).slice(0,4)}년 누적 경제활동 <span class="more" onclick="settleYear=+ymOf(settleIdx).slice(0,4);setSseg('year')">연간 ›</span></h3>${reportRow('월급',reportMoney(sum('salary')))}${reportRow('기타 수입',reportMoney(sum('etc')))}${reportRow('인세 입금',reportMoney(sum('royalty')))}${reportRow('저축·투자 순납입',reportMoney(sum('saving')+sum('investment')))}${reportRow('생활비',reportMoney(sum('living')))}</div>
+ <div class="card" style="padding:10px 14px"><div class="setrow"><span class="lbl">${done?'회고 완료':'입력 중 · 잠정 집계'}</span><button class="save-btn" style="width:auto;padding:7px 12px;font-size:12px" onclick="toggleReportDone()">${done?'다시 열기':'회고 완료'}</button></div></div>
+ <div class="card hero"><h3>이번 달 수입 · 입금 기준</h3><div class="big-num">${reportMoney(total)}</div><div class="hrow" onclick="openSalaryEdit()" style="cursor:pointer"><span>월급</span><b>${salaryKnown?reportMoney(d.salary):'미입력'} ›</b></div>${inc.etc.length?`<div class="hrow"><span>기타 수입</span><b>${reportMoney(d.etc)}</b></div>${inc.etc.map((e,j)=>`<div class="hrow dim" onclick="openEtcEdit(${j})" style="cursor:pointer"><span>　${reportEsc(e.name)}</span><b>${reportMoney(e.amount)} ›</b></div>`).join('')}`:''}<div class="hrow" onclick="openEtcEdit()" style="cursor:pointer"><span>＋ 기타 수입 추가</span></div><div class="hrow" onclick="reportJump('royalty')" style="cursor:pointer"><span>인세 입금</span><b>${reportMoney(d.royalty)} ›</b></div></div>
+ <div class="card"><h3>이번 달 생활비 <span class="more" onclick="reportJump('list')">상세 ›</span></h3><div class="big-num">${has(i)?reportMoney(d.living):'미입력'}</div><div class="sub" style="margin-top:5px">${done&&has(i)&&diff!==null?`최근 ${prev.length}개 기록월 평균 ${reportMoney(avg)} 대비 ${diff>0?'+':''}${reportMoney(diff)}`:done?'완료된 비교 기록이 부족해요':'회고 완료 후 소비 비교를 표시해요'}</div><div class="chart">${trend.map(j=>`<div class="col" onclick="setSettle(${j})"><span class="cv">${has(j)?kfmt(liveLiving(j)):'—'}</span><i style="height:${has(j)?Math.max(3,liveLiving(j)/mx*100):3}%;background:${j===i?'var(--accent)':'#cfdcd4'}"></i><span>${+ymOf(j).slice(5,7)}월</span></div>`).join('')}</div>${done&&has(i)&&prev.length?`<h3 style="margin-top:16px">평소와 달랐던 지출</h3>${changes.map(([k,v])=>reportRow(reportEsc(k),`<span class="${v>0?'neg':'pos'}">${v>0?'+':''}${reportMoney(v)}</span>`)).join('')||'<div class="sub">큰 변화 없음</div>'}`:''}${uc?`<div class="note">미분류 ${uc}건 · 분류 후 비교가 더 정확해져요</div>`:''}</div>
+ <div class="card"><h3>이번 달 저축·투자 <span class="more" onclick="openReportManage('saving')">수정 ›</span></h3><div class="big-num">${reportMoney(d.paidSaving+d.paidInvestment)}</div><div class="sub">신규 납입액 기준</div>${reportRow('저축 납입',reportMoney(d.paidSaving))}${reportRow('투자 납입',reportMoney(d.paidInvestment))}${reportRow('만기 등 회수액',reportMoney(d.refund))}${reportRow('순납입액',reportMoney(d.saving+d.investment))}</div>
+ <div class="card"><h3>현금흐름 <span class="more" onclick="openReportManage('fixed')">고정지출 수정 ›</span></h3>${reportRow('고정지출',reportMoney(d.fixed))}${reportRow('생활비',reportMoney(d.living))}${reportRow('월급·기타 수입 기준 잔여액',done?reportMoney(d.salary+d.etc-d.saving-d.investment-d.fixed-d.living):'회고 완료 후 표시')}<div class="setrow" onclick="openBalanceEdit()" style="cursor:pointer"><span class="lbl">통장 잔고</span><span class="val">${BALANCE[i]==null?'미입력':reportMoney(BALANCE[i])} ›</span></div><div class="sub">만기 회수 포함 · 인세 통장 별도 관리</div></div>
+ <div class="card"><h3>${ymOf(i).slice(0,4)}년 누적 경제활동 <span class="more" onclick="settleYear=+ymOf(settleIdx).slice(0,4);setSseg('year')">연간 ›</span></h3>${reportRow('월급',reportMoney(sum('salary')))}<div class="setrow" onclick="openYearEtc(${+ymOf(i).slice(0,4)},${i})" style="cursor:pointer"><span class="lbl">누적 기타 수입</span><span class="val">${reportMoney(sum('etc'))} ›</span></div>${reportRow('인세 입금',reportMoney(sum('royalty')))}${reportRow('저축·투자 납입',reportMoney(sum('paidSaving')+sum('paidInvestment')))}${reportRow('만기 등 회수액',reportMoney(sum('refund')))}${reportRow('생활비',reportMoney(sum('living')))}</div>
  <div class="card"><h3>투자 기록 <span class="more" onclick="reportJump('invest')">상세 ›</span></h3>${reportRow('평가금',invTotVal(i)==null?'미입력':reportMoney(invTotVal(i)))}${reportRow('원금',reportMoney(invTotDep(i)))}</div>
  <div class="card"><h3>이달의 기록 <span class="more" onclick="openReportNote()">${REPORT_NOTES[ymOf(i)]?'수정':'작성'}</span></h3><div style="font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere">${reportEsc(REPORT_NOTES[ymOf(i)]||'이번 달 기억하고 싶은 일을 남겨보세요.')}</div></div>
- <div class="card"><h3>결산 입력</h3>${i===Math.max(0,idxOfYm(TODAY.slice(0,7))-1)?CHECKS.map(c=>`<div class="check ${checkDoneNow(c)?'done':'todo'}" onclick="toggleCheck('${c.id}',event)"><div class="st">${checkDoneNow(c)?'✓':'·'}</div><div class="tx">${reportEsc(c.tx)}</div><span class="hint">${checkHint(c)||'체크'}</span></div>`).join(''):''}${[['카드 내역',has(i)?'등록됨':'미입력','list'],['투자 평가금',invTotVal(i)==null?'미입력':'등록됨','invest'],['인세 정산','확인 · 입력','royalty']].map(([n,v,t])=>`<div class="setrow" style="cursor:pointer" onclick="reportJump('${t}')"><span class="lbl">${n}</span><span class="val">${v} ›</span></div>`).join('')}<button class="save-btn" style="margin-top:12px" onclick="setSseg('month')">결산 데이터 입력 · 수정</button></div>`;
+ <div class="card"><h3>인세 통장 <span class="more" onclick="openRyEdit()">수정 ›</span></h3>${reportRow('기부',reportMoney(RY_MONTH[i]?.don||0))}${reportRow('이자',reportMoney(RY_MONTH[i]?.int||0))}${reportRow('적금 입금',reportMoney(RY_MONTH[i]?.save||0))}${reportRow('통장 지출',reportMoney(rySpend(i)))}</div>`;
 }
-
 function viewSettle(){
   if(settleSeg==='report')return viewMonthlyReport();
   if(settleSeg==='year')return viewSettleYear();
@@ -900,18 +925,22 @@ function moveSettleYear(d){
   if(n<minY||n>maxY){toast(d>0?'다음 연도 데이터 없음':'이전 연도 데이터 없음');return;}
   settleYear=n;render();
 }
+function annualChart(indices,values,color='var(--accent)',height=130){
+  const hi=Math.max(0,...values),lo=Math.min(0,...values),range=hi-lo||1,zero=-lo/range*100;
+  return `<div class="chart" style="height:${height}px">${indices.map((i,j)=>{const v=values[j],h=Math.abs(v)/range*100;return `<div class="col" onclick="setSettle(${i});setSseg('report')"><span class="cv">${kfmt(v)}</span><div class="annual-plot"><span class="zero-line" style="bottom:${zero}%"></span>${v!==0?`<i style="height:${h}%;bottom:${v<0?zero-h:zero}%;background:${v<0?'var(--red)':color}"></i>`:''}</div><span>${+ymOf(i).slice(5,7)}월</span></div>`;}).join('')}</div>`;
+}
 function viewSettleYear(){
   const YI=yearIdxsAll(settleYear); /* 선택 연도의 월 인덱스 집계 */
   const incOf=i=>{const x=INCOMES[mKey(i)];return x?x.salary+x.etc.reduce((a,e)=>a+e.amount,0):0;};
   const incSum=YI.reduce((s,i)=>s+incOf(i),0);
-  const savSum=YI.reduce((s,i)=>{const ym=ymOf(i);return s+SAVINGS.filter(x=>savActive(x,ym)).reduce((a,x)=>a+savAmount(x,ym),0);},0);
+  const paid=i=>reportData(i).paidSaving+reportData(i).paidInvestment;const savSum=YI.reduce((s,i)=>s+paid(i),0);
   const fixSum=YI.reduce((s,i)=>s+fixedInMonth(i).reduce((a,x)=>a+x.amount,0),0);
   const livSum=YI.reduce((s,i)=>s+liveLiving(i),0);
   const rySum=YI.reduce((s,i)=>s+monthDeposit(i),0);
   const donSum=YI.reduce((s,i)=>s+(RY_MONTH[i]?RY_MONTH[i].don:0),0);
   const maxL=Math.max(...YI.map(i=>liveLiving(i)),1);
   const maxI=Math.max(...YI.map(incOf),1);
-  const maxS=Math.max(...YI.map(i=>liveSaving(i)),1);
+  const maxS=Math.max(...YI.map(i=>paid(i)),1);
   const mNum=i=>(+ymOf(i).slice(5,7))+'월';
   /* 카테고리 연간 합산 상위 — 지출 데이터 실시간 집계 */
   const catMap={}; YI.forEach(i=>liveCats(i).forEach(([k,v])=>{if(v>0)catMap[k]=(catMap[k]||0)+v;}));
@@ -925,22 +954,15 @@ function viewSettleYear(){
   <div class="card hero">
     <div class="hstats">
       <div class="hs"><span>${settleYear}년 수입</span><b>${fmt(incSum)}원</b></div>
-      <div class="hs"><span>${settleYear}년 저축·투자</span><b>${fmt(savSum)}원</b></div>
+      <div class="hs"><span>${settleYear}년 납입액</span><b>${fmt(savSum)}원</b></div>
       <div class="hs"><span>${settleYear}년 생활비</span><b>${fmt(livSum)}원</b></div>
     </div>
   </div>
-  <div class="card"><h3>소득원별 연간 기록</h3>${reportRow('월급',reportMoney(YI.reduce((a,i)=>a+reportData(i).salary,0)))}${reportRow('기타 수입',reportMoney(YI.reduce((a,i)=>a+reportData(i).etc,0)))}${reportRow('인세 입금',reportMoney(rySum))}${reportRow('전체 입금',reportMoney(incSum+rySum))}</div>
-  <div class="card"><h3>월별 회고 메모</h3>${YI.slice().reverse().filter(i=>REPORT_NOTES[ymOf(i)]).map(i=>`<div class="acct" style="cursor:pointer" onclick="setSettle(${i});setSseg('report')"><b>${mKey(i)}</b><div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px">${reportEsc(REPORT_NOTES[ymOf(i)])}</div></div>`).join('')||'<div class="sub">아직 작성한 메모가 없어요</div>'}</div>
-  <div class="card"><h3>수입 월별 추이</h3>
-    <div class="chart" style="height:110px">${YI.map(i=>{const v=incOf(i);
-    return `<div class="col" onclick="setSettle(${i});setSseg('month')"><span class="cv">${kfmt(v)}</span><i style="height:${Math.max(4,v/maxI*100)}%;background:#cfdcd4"></i><span>${mNum(i)}</span></div>`;}).join('')}</div>
-  </div>
-  <div class="card"><h3>저축·투자 월별 추이</h3>
-    <div class="chart" style="height:110px">${YI.map(i=>`<div class="col" onclick="setSettle(${i});setSseg('month')"><span class="cv">${kfmt(liveSaving(i))}</span><i style="height:${Math.max(4,liveSaving(i)/maxS*100)}%;background:#cfdcd4"></i><span>${mNum(i)}</span></div>`).join('')}</div>
-  </div>
-  <div class="card"><h3>생활비 월별 추이 <span class="sub">월평균 ${fmt(livSum/(YI.length||1))}원</span></h3>
-    <div class="chart" style="height:130px">${YI.map(i=>`<div class="col" onclick="setSettle(${i});setSseg('month')"><span class="cv">${kfmt(liveLiving(i))}</span><i style="height:${Math.max(4,liveLiving(i)/maxL*100)}%"></i><span>${mNum(i)}</span></div>`).join('')}</div>
-  </div>
+  <div class="card"><h3>소득원별 연간 기록</h3>${reportRow('월급',reportMoney(YI.reduce((a,i)=>a+reportData(i).salary,0)))}<div class="setrow" onclick="openYearEtc(settleYear,Infinity)" style="cursor:pointer"><span class="lbl">누적 기타 수입</span><span class="val">${reportMoney(YI.reduce((a,i)=>a+reportData(i).etc,0))} ›</span></div>${reportRow('인세 입금',reportMoney(rySum))}${reportRow('전체 입금',reportMoney(incSum+rySum))}</div>
+  <div class="card"><h3>연간 저축·투자</h3>${reportRow('신규 납입',reportMoney(savSum))}${reportRow('만기 등 회수액',reportMoney(YI.reduce((a,i)=>a+reportData(i).refund,0)))}${reportRow('순납입액',reportMoney(YI.reduce((a,i)=>a+liveSaving(i),0)))}</div><div class="card"><h3>월별 회고 메모</h3>${YI.slice().reverse().filter(i=>REPORT_NOTES[ymOf(i)]).map(i=>`<div class="acct" style="cursor:pointer" onclick="setSettle(${i});setSseg('report')"><b>${mKey(i)}</b><div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px">${reportEsc(REPORT_NOTES[ymOf(i)])}</div></div>`).join('')||'<div class="sub">아직 작성한 메모가 없어요</div>'}</div>
+  <div class="card"><h3>수입 월별 추이</h3>${annualChart(YI,YI.map(incOf),'#cfdcd4')}</div>
+  <div class="card"><h3>저축·투자 납입 추이</h3>${annualChart(YI,YI.map(paid),'#cfdcd4')}</div>
+  <div class="card"><h3>생활비 월별 추이 <span class="sub">월평균 ${fmt(livSum/(YI.length||1))}원</span></h3>${annualChart(YI,YI.map(liveLiving))}</div>
   <div class="card"><h3>카테고리별 연간 합산 <span class="sub">탭하면 아래에 월별 추이</span></h3>
     ${catYear.slice(0,8).map(([k,v])=>`<div style="padding:5px 0;cursor:pointer;${(yearCat||catYear[0][0])===k?'background:var(--accent-soft);border-radius:6px;padding:5px 8px;margin:0 -8px':''}" onclick="yearCat='${k}';render()">
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px"><span style="font-weight:600;display:flex;align-items:center">${cico(k)}${k}</span><b>${fmt(v)}원</b></div>
@@ -951,7 +973,7 @@ function viewSettleYear(){
   ${catYear.length?(()=>{const sel=catMap[yearCat]!=null?yearCat:catYear[0][0];
   const arr=YI.map(i=>{const f=liveCats(i).find(x=>x[0]===sel);return f?f[1]:0;});const mx=Math.max(...arr,1);
   return `<div class="card"><h3><span style="display:flex;align-items:center;color:var(--ink)">${cico(sel)}${sel} 월별 추이</span><span class="sub">월평균 ${fmt(arr.reduce((s,v)=>s+v,0)/(arr.length||1))}원</span></h3>
-    <div class="chart" style="height:110px">${arr.map((v,j)=>`<div class="col" onclick="setSettle(${YI[j]});setSseg('month')"><span class="cv">${kfmt(v)}</span><i style="height:${Math.max(3,v/mx*100)}%"></i><span>${mNum(YI[j])}</span></div>`).join('')}</div>
+    ${annualChart(YI,arr)}
   </div>`;})():''}
   <div class="card" style="padding:13px 16px">
     <div class="setrow"><span class="lbl">올해 고정지출<small>월평균 ${fmt(fixSum/MLABELS.length)}원</small></span><span class="val">${fmt(fixSum)}원</span></div>
@@ -1018,7 +1040,7 @@ function openSalaryEdit(){
   <div class="grab"></div>
   <h2>${label} 월급 입력<button class="close" onclick="closeSheet()">✕</button></h2>
   <div class="frow"><input type="number" id="salAmt" placeholder="0" value="${inc.salary||''}"></div>
-  <button class="save-btn" onclick="INCOMES['${label}'].salary=+$('#salAmt').value||0;closeSheet();toast('저장되었습니다');render()">저장</button>`;
+  <button class="save-btn" onclick="INCOMES['${label}'].salary=+$('#salAmt').value||0;REPORT_SALARY[ymOf(settleIdx)]=true;closeSheet();toast('저장되었습니다');render()">저장</button>`;
   openSheetEl();
 }
 /* 기타 수입 추가/수정 */
@@ -2031,7 +2053,7 @@ function viewSettings(){
   ${row('데이터 내보내기','전체 지출 CSV','exportAllCsv()')}
   <div class="check ${driveOn()?'done':'todo'}" onclick="openConfigEdit()"><div class="st">${driveOn()?'✓':'·'}</div><div class="tx">구글 드라이브 동기화</div><span class="hint">${driveOn()?'연결됨':'미연결'} ›</span></div>
   </div>
-  <div class="note">가계부 v0.19 · 구글 드라이브 자동 동기화 · ${syncLabel()}</div>`;
+  <div class="note">가계부 v0.21 · 구글 드라이브 자동 동기화 · ${syncLabel()}</div>`;
 }
 
 /* 결산 체크리스트 관리 */
@@ -2224,6 +2246,7 @@ function openConfigEdit(){
   openSheetEl();
 }
 const SYNC_COLS={
+  report_state:{get:()=>[{done:REPORT_DONE,salary:REPORT_SALARY}],set:v=>{REPORT_DONE=v[0]?.done||{};REPORT_SALARY=v[0]?.salary||{};}},
   report_notes:{get:()=>[REPORT_NOTES],set:v=>{REPORT_NOTES=v[0]||{};}},
   transactions:{get:()=>TXNS,set:v=>TXNS=v},
   works:{get:()=>WORKS,set:v=>WORKS=v},
@@ -2411,9 +2434,10 @@ if('serviceWorker' in navigator && location.protocol==='https:'){
 /* 좌우 스와이프 감지 (월 이동) */
 (function(){
   const el=$('#main'); if(!el||!el.addEventListener)return;
-  let x0=0,y0=0;
-  el.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
+  let x0=0,y0=0,chartTouch=false;
+  el.addEventListener('touchstart',e=>{chartTouch=!!e.target.closest('.chart-scroll');x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
   el.addEventListener('touchend',e=>{
+    if(chartTouch)return;
     const dx=e.changedTouches[0].clientX-x0, dy=e.changedTouches[0].clientY-y0;
     if(Math.abs(dx)<60||Math.abs(dy)>50)return;
     swipeMonth(dx<0?1:-1); /* 왼쪽 스와이프 = 다음 달 */
