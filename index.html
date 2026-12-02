@@ -367,7 +367,7 @@ const accountCumDiv=(a,mi)=>{
 };
 /* 실수익률 = (평가금 + 누적배당 − 원금) / 원금 · 입력전(null)이면 null */
 const itemRate=(it,mi)=>(it.vals[mi]==null||!it.deps[mi])?null:((it.vals[mi]+itemCumDiv(it,mi)-it.deps[mi])/it.deps[mi]*100);
-const accRate=(a,mi)=>a.vals[mi]==null?null:((a.vals[mi]+accountCumDiv(a,mi)-a.deps[mi])/a.deps[mi]*100);
+const accRate=(a,mi)=>a.vals[mi]==null||!a.deps[mi]?null:((a.vals[mi]+accountCumDiv(a,mi)-a.deps[mi])/a.deps[mi]*100);
 const invTotVal=mi=>{const e=ACCOUNTS.filter(a=>a.vals[mi]!=null);return e.length?e.reduce((s,a)=>s+a.vals[mi],0):null;};
 const invTotDep=mi=>ACCOUNTS.reduce((s,a)=>s+(a.deps[mi]||0),0);
 const invTotDiv=mi=>ACCOUNTS.reduce((s,a)=>s+accountCumDiv(a,mi),0);
@@ -456,7 +456,8 @@ function workAvg(w){
 const kfmt=n=>n===0?'0':(n>=100000000?(n/100000000).toFixed(1)+'억':(n/10000).toFixed(1)+'만');
 
 /* ============ 상태 ============ */
-let tab='home',sortKey='date',sortDir=-1,royaltyWork=null,royaltySeg='monthly',royaltyMonthIdx=MLABELS.length-1,settleIdx=Math.max(0,idxOfYm(TODAY.slice(0,7))-1),royaltyYear=TODAY.slice(0,4),settleSeg='month',listMonthIdx=MLABELS.length-1,investMonthIdx=MLABELS.length-2,investItem=null,investAcc=null,yearCat=null,investSeg='month';
+let REPORT_NOTES={};
+let tab='home',sortKey='date',sortDir=-1,royaltyWork=null,royaltySeg='monthly',royaltyMonthIdx=MLABELS.length-1,settleIdx=Math.max(0,idxOfYm(TODAY.slice(0,7))-1),royaltyYear=TODAY.slice(0,4),settleSeg='report',listMonthIdx=MLABELS.length-1,investMonthIdx=MLABELS.length-2,investItem=null,investAcc=null,yearCat=null,investSeg='month';
 
 const $=s=>document.querySelector(s);
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1900);}
@@ -467,7 +468,7 @@ function unclassCount(){return TXNS.filter(t=>!t.category).length;}
 function render(){
   renderHeader();renderNav();
   const m=$('#main');
-  if(tab==='home')m.innerHTML=viewHome();
+  if(tab==='home')m.innerHTML=viewSettle();
   else if(tab==='list')m.innerHTML=viewList();
   else if(tab==='settle')m.innerHTML=viewSettle();
   else if(tab==='invest')m.innerHTML=investItem!==null?viewInvestItem():investAcc!==null?viewAccountDetail():viewInvest();
@@ -478,15 +479,15 @@ function render(){
 function scrollTop(){window.scrollTo(0,0);}
 function renderHeader(){
   /* 타이틀바: 타이틀 + 설정 버튼만 */
-  const titles={home:'홈',list:'지출',settle:'결산',invest:investItem!==null?ISA_ITEMS[investItem].name:investAcc!==null?ACCOUNTS[investAcc].name:'투자',royalty:royaltyWork?royaltyWork:'인세',settings:'설정'};
+  const titles={home:'리포트',list:'지출',settle:'리포트',invest:investItem!==null?ISA_ITEMS[investItem].name:investAcc!==null?ACCOUNTS[investAcc].name:'투자',royalty:royaltyWork?royaltyWork:'인세',settings:'설정'};
   const back=(royaltyWork&&tab==='royalty')?`<button class="back" onclick="backWork()">‹</button>`:((investItem!==null||investAcc!==null)&&tab==='invest')?`<button class="back" onclick="backItem()">‹</button>`:'';
   const left=`<h1>${back}${titles[tab]}</h1>`;
   $('#header').innerHTML=`${left}<button class="gear" onclick="go('settings')">${IC.gear}</button>`;
 }
 function renderNav(){
   const uc=unclassCount();
-  const items=[['home',IC.home,'홈'],['settle',IC.chart,'결산'],['list',IC.list,'지출',uc],['invest',IC.trend,'투자'],['royalty',IC.pen,'인세']];
-  $('#nav').innerHTML=items.map(it=>`<button class="${tab===it[0]?'on':''}" onclick="go('${it[0]}')">${it[1]}${it[2]}${it[3]?`<span class="badge" style="position:absolute;top:-3px;right:12px">${it[3]}</span>`:''}</button>`).join('');
+  const items=[['home',IC.chart,'리포트'],['list',IC.list,'지출',uc],['invest',IC.trend,'투자'],['royalty',IC.pen,'인세']];
+  $('#nav').innerHTML=items.map(it=>`<button class="${(tab===it[0]||(tab==='settle'&&it[0]==='home'))?'on':''}" onclick="go('${it[0]}')">${it[1]}${it[2]}${it[3]?`<span class="badge" style="position:absolute;top:-3px;right:12px">${it[3]}</span>`:''}</button>`).join('');
 }
 /* ===== 안드로이드/브라우저 뒤로가기 = 앱 내 뒤로가기 =====
    내비게이션마다 이전 상태를 스택에 push. 뒤로가기 순서: 열린 시트 닫기 → 상세 뒤로 → 이전 탭.
@@ -505,6 +506,7 @@ window.addEventListener('popstate',()=>{
   render(); scrollTop();
 });
 function go(t){
+  if(t==='settle'){settleSeg='month';t='home';if(tab==='home'){render();scrollTop();return;}}
   if(t===tab&&!royaltyWork&&investItem===null&&investAcc===null)return;
   pushHist();
   tab=t;if(t!=='royalty')royaltyWork=null;if(t!=='invest'){investItem=null;investAcc=null;}render();scrollTop();
@@ -516,7 +518,7 @@ function openAccountDetail(i){pushHist();investAcc=i;investItem=null;render();sc
 /* 좌우 스와이프 → 월 이동 (월 구분이 있는 탭) */
 function swipeMonth(dir){
   const move=(cur,max)=>{const n=cur+dir;return(n<PAST_MIN||n>max)?null:n;};
-  if(tab==='settle'&&settleSeg==='month'){const n=move(settleIdx,MLABELS.length-1+FUTURE_M);if(n===null){toast(dir>0?'다음 달 데이터 없음':'이전 데이터가 없어요');return;}settleIdx=n;render();}
+  if((tab==='home'||tab==='settle')&&settleSeg!=='year'){const n=move(settleIdx,MLABELS.length-1+FUTURE_M);if(n===null){toast(dir>0?'다음 달 데이터 없음':'이전 데이터가 없어요');return;}settleIdx=n;render();}
   else if(tab==='royalty'&&!royaltyWork&&royaltySeg==='monthly'){const n=move(royaltyMonthIdx,MLABELS.length-1+FUTURE_M);if(n===null)return;royaltyMonthIdx=n;render();}
   else if(tab==='list'){const n=move(listMonthIdx,MLABELS.length-1+FUTURE_M);if(n===null){toast(dir>0?'다음 달 데이터 없음':'이전 데이터가 없어요');return;}listMonthIdx=n;render();}
   else if(tab==='invest'&&investSeg==='month'){const n=move(investMonthIdx,MLABELS.length-1+FUTURE_M);if(n===null){toast(dir>0?'다음 달 데이터 없음':'이전 데이터가 없어요');return;}investMonthIdx=n;render();}
@@ -636,7 +638,7 @@ function viewHome(){
 
   ${(()=>{
     const L=MLABELS.length-2; /* 지난달 */
-    const iv=invTotVal(L), id=invTotDep(L), ir=iv==null?null:((iv+invTotDiv(L)-id)/id*100);
+    const iv=invTotVal(L), id=invTotDep(L), ir=iv==null||!id?null:((iv+invTotDiv(L)-id)/id*100);
     const divYear=MLABELS.reduce((s,_,i)=>s+ISA_ITEMS.reduce((a,it)=>a+(it.divs[i]||0),0),0);
     return `
   <div class="sect">투자 <span class="more" onclick="go('invest')">전체 ›</span></div>
@@ -785,7 +787,44 @@ function setCat(id,v){TXNS.find(x=>x.id===id).category=v;editCatId=null;toast(v?
 /* ============ 결산 ============ */
 function setSseg(s){settleSeg=s;render();scrollTop();}
 
+
+function reportSeg(){return `<div class="seg">${[['report','월간 회고'],['year','연간 회고'],['month','결산 입력']].map(([k,n])=>`<button class="${settleSeg===k?'on':''}" onclick="setSseg('${k}')">${n}</button>`).join('')}</div>`;}
+const reportEsc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function reportData(i){
+ const inc=INCOMES[mKey(i)]||{salary:0,etc:[]};
+ const savings=SAVINGS.filter(x=>savActive(x,ymOf(i)));
+ const sum=xs=>xs.reduce((a,x)=>a+savAmount(x,ymOf(i)),0);
+ return {salary:inc.salary||0,etc:inc.etc.reduce((a,x)=>a+x.amount,0),royalty:monthDeposit(i),living:liveLiving(i),fixed:fixedInMonth(i).reduce((a,x)=>a+x.amount,0),saving:sum(savings.filter(x=>x.type!=='투자원금')),investment:sum(savings.filter(x=>x.type==='투자원금'))};
+}
+function reportRow(k,v){return `<div class="setrow"><span class="lbl">${k}</span><span class="val">${v}</span></div>`;}
+function reportMoney(v){return fmt(v)+'원';}
+function reportJump(t){if(t==='list')listMonthIdx=settleIdx;if(t==='invest'){investMonthIdx=settleIdx;investSeg='month';}if(t==='royalty'){royaltyMonthIdx=settleIdx;royaltySeg='monthly';}go(t);}
+function openReportNote(){const key=ymOf(settleIdx);$('#sheet').innerHTML=`<div class="grab"></div><h2>${mFull(settleIdx)} 회고 메모<button class="close" onclick="closeSheet()">✕</button></h2><textarea class="paste" id="reportMemo" style="min-height:140px" placeholder="이번 달 기억하고 싶은 경제활동">${reportEsc(REPORT_NOTES[key]||'')}</textarea><button class="save-btn" onclick="saveReportNote()">저장</button>`;openSheetEl();}
+function saveReportNote(){const v=$('#reportMemo').value.trim();const key=ymOf(settleIdx);if(v)REPORT_NOTES[key]=v;else delete REPORT_NOTES[key];closeSheet();toast('회고 메모 저장 완료');render();}
+function viewMonthlyReport(){
+ const i=settleIdx,d=reportData(i),total=d.salary+d.etc+d.royalty;
+ const has=i=>TXNS.some(t=>txnM(t)===i&&t.category!=='인세 지출');
+ const prev=Array.from({length:6},(_,j)=>i-6+j).filter(j=>j>=PAST_MIN&&has(j));
+ const avg=prev.length?prev.reduce((a,j)=>a+liveLiving(j),0)/prev.length:null;
+ const diff=avg===null?null:d.living-avg;
+ const cats=new Map(liveCats(i));const past=new Map();prev.forEach(j=>liveCats(j).forEach(([k,v])=>past.set(k,(past.get(k)||0)+v/prev.length)));
+ const changes=[...new Set([...cats.keys(),...past.keys()])].map(k=>[k,(cats.get(k)||0)-(past.get(k)||0)]).filter(x=>Math.abs(x[1])>=1).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,4);
+ const trend=Array.from({length:6},(_,j)=>i-5+j).filter(j=>j>=PAST_MIN),mx=Math.max(1,...trend.map(j=>liveLiving(j)));
+ const yi=Array.from({length:+ymOf(i).slice(5,7)},(_,j)=>i-(+ymOf(i).slice(5,7)-1)+j).filter(j=>j>=PAST_MIN);
+ const y=yi.map(reportData),sum=k=>y.reduce((a,x)=>a+x[k],0);
+ const uc=TXNS.filter(t=>txnM(t)===i&&!t.category).length;
+ return `${reportSeg()}<div class="month-row"><button onclick="swipeMonth(-1)">‹</button><span class="mlabel" onclick="openMonthPicker('settle')">${mFull(i)} ▾</span><button onclick="swipeMonth(1)">›</button></div>
+ <div class="card hero"><h3>이번 달 수입 · 입금 기준</h3><div class="big-num">${reportMoney(total)}</div><div class="hrow"><span>월급</span><b>${reportMoney(d.salary)}</b></div><div class="hrow"><span>기타 수입</span><b>${reportMoney(d.etc)}</b></div><div class="hrow"><span>인세 입금</span><b>${reportMoney(d.royalty)}</b></div></div>
+ <div class="card"><h3>이번 달 생활비 <span class="more" onclick="reportJump('list')">상세 ›</span></h3><div class="big-num">${has(i)?reportMoney(d.living):'미입력'}</div><div class="sub" style="margin-top:5px">${has(i)&&diff!==null?`최근 ${prev.length}개 기록월 평균 ${reportMoney(avg)} 대비 ${diff>0?'+':''}${reportMoney(diff)}`:'비교할 기록이 부족해요'}</div><div class="chart">${trend.map(j=>`<div class="col" onclick="setSettle(${j})"><span class="cv">${has(j)?kfmt(liveLiving(j)):'—'}</span><i style="height:${has(j)?Math.max(3,liveLiving(j)/mx*100):3}%;background:${j===i?'var(--accent)':'#cfdcd4'}"></i><span>${+ymOf(j).slice(5,7)}월</span></div>`).join('')}</div>${has(i)&&prev.length?`<h3 style="margin-top:16px">평소와 달랐던 지출</h3>${changes.map(([k,v])=>reportRow(reportEsc(k),`<span class="${v>0?'neg':'pos'}">${v>0?'+':''}${reportMoney(v)}</span>`)).join('')||'<div class="sub">큰 변화 없음</div>'}`:''}${uc?`<div class="note">미분류 ${uc}건 · 분류 후 비교가 더 정확해져요</div>`:''}</div>
+ <div class="card"><h3>이번 달 저축·투자 <span class="more" onclick="setSseg('month')">입력 ›</span></h3><div class="big-num">${reportMoney(d.saving+d.investment)}</div>${reportRow('저축 순납입',reportMoney(d.saving))}${reportRow('투자 순납입',reportMoney(d.investment))}${reportRow('고정지출',reportMoney(d.fixed))}${reportRow('월급·기타 수입 기준 잔여액',reportMoney(d.salary+d.etc-d.saving-d.investment-d.fixed-d.living))}<div class="sub" style="margin-top:8px">만기 회수액 차감 · 인세 통장 별도 관리</div></div>
+ <div class="card"><h3>${ymOf(i).slice(0,4)}년 누적 경제활동 <span class="more" onclick="settleYear=+ymOf(settleIdx).slice(0,4);setSseg('year')">연간 ›</span></h3>${reportRow('월급',reportMoney(sum('salary')))}${reportRow('기타 수입',reportMoney(sum('etc')))}${reportRow('인세 입금',reportMoney(sum('royalty')))}${reportRow('저축·투자 순납입',reportMoney(sum('saving')+sum('investment')))}${reportRow('생활비',reportMoney(sum('living')))}</div>
+ <div class="card"><h3>투자 기록 <span class="more" onclick="reportJump('invest')">상세 ›</span></h3>${reportRow('평가금',invTotVal(i)==null?'미입력':reportMoney(invTotVal(i)))}${reportRow('원금',reportMoney(invTotDep(i)))}</div>
+ <div class="card"><h3>이달의 기록 <span class="more" onclick="openReportNote()">${REPORT_NOTES[ymOf(i)]?'수정':'작성'}</span></h3><div style="font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere">${reportEsc(REPORT_NOTES[ymOf(i)]||'이번 달 기억하고 싶은 일을 남겨보세요.')}</div></div>
+ <div class="card"><h3>결산 입력</h3>${i===Math.max(0,idxOfYm(TODAY.slice(0,7))-1)?CHECKS.map(c=>`<div class="check ${checkDoneNow(c)?'done':'todo'}" onclick="toggleCheck('${c.id}',event)"><div class="st">${checkDoneNow(c)?'✓':'·'}</div><div class="tx">${reportEsc(c.tx)}</div><span class="hint">${checkHint(c)||'체크'}</span></div>`).join(''):''}${[['카드 내역',has(i)?'등록됨':'미입력','list'],['투자 평가금',invTotVal(i)==null?'미입력':'등록됨','invest'],['인세 정산','확인 · 입력','royalty']].map(([n,v,t])=>`<div class="setrow" style="cursor:pointer" onclick="reportJump('${t}')"><span class="lbl">${n}</span><span class="val">${v} ›</span></div>`).join('')}<button class="save-btn" style="margin-top:12px" onclick="setSseg('month')">결산 데이터 입력 · 수정</button></div>`;
+}
+
 function viewSettle(){
+  if(settleSeg==='report')return viewMonthlyReport();
   if(settleSeg==='year')return viewSettleYear();
   ensureMonthIdx(settleIdx); /* 미래 월도 조회·입력 가능 */
   const label=mKey(settleIdx);
@@ -801,7 +840,7 @@ function viewSettle(){
   const catRows=liveCats(settleIdx).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   const rdep=monthDeposit(settleIdx), rspend=rySpend(settleIdx), ry=RY_MONTH[settleIdx]||{don:0,save:0,int:0};
   return `
-  <div class="seg"><button class="${settleSeg==='month'?'on':''}" onclick="setSseg('month')">월 결산</button><button class="${settleSeg==='year'?'on':''}" onclick="setSseg('year')">연간 통계</button></div>
+  ${reportSeg()}
   <div class="month-row">
     <button onclick="swipeMonth(-1)">‹</button><span class="mlabel" onclick="openMonthPicker('settle')">${mFull(settleIdx)} ▾</span><button onclick="swipeMonth(1)">›</button>
   </div>
@@ -879,7 +918,7 @@ function viewSettleYear(){
   const catYear=Object.entries(catMap).sort((a,b)=>b[1]-a[1]);
   const maxC=catYear.length?catYear[0][1]:1;
   return `
-  <div class="seg"><button class="${settleSeg==='month'?'on':''}" onclick="setSseg('month')">월 결산</button><button class="${settleSeg==='year'?'on':''}" onclick="setSseg('year')">연간 통계</button></div>
+  ${reportSeg()}
   <div class="month-row" style="padding-top:0">
     <button onclick="moveSettleYear(-1)">‹</button><span>${settleYear}년</span><button onclick="moveSettleYear(1)">›</button>
   </div>
@@ -890,6 +929,8 @@ function viewSettleYear(){
       <div class="hs"><span>${settleYear}년 생활비</span><b>${fmt(livSum)}원</b></div>
     </div>
   </div>
+  <div class="card"><h3>소득원별 연간 기록</h3>${reportRow('월급',reportMoney(YI.reduce((a,i)=>a+reportData(i).salary,0)))}${reportRow('기타 수입',reportMoney(YI.reduce((a,i)=>a+reportData(i).etc,0)))}${reportRow('인세 입금',reportMoney(rySum))}${reportRow('전체 입금',reportMoney(incSum+rySum))}</div>
+  <div class="card"><h3>월별 회고 메모</h3>${YI.slice().reverse().filter(i=>REPORT_NOTES[ymOf(i)]).map(i=>`<div class="acct" style="cursor:pointer" onclick="setSettle(${i});setSseg('report')"><b>${mKey(i)}</b><div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px">${reportEsc(REPORT_NOTES[ymOf(i)])}</div></div>`).join('')||'<div class="sub">아직 작성한 메모가 없어요</div>'}</div>
   <div class="card"><h3>수입 월별 추이</h3>
     <div class="chart" style="height:110px">${YI.map(i=>{const v=incOf(i);
     return `<div class="col" onclick="setSettle(${i});setSseg('month')"><span class="cv">${kfmt(v)}</span><i style="height:${Math.max(4,v/maxI*100)}%;background:#cfdcd4"></i><span>${mNum(i)}</span></div>`;}).join('')}</div>
@@ -1071,7 +1112,7 @@ function viewInvestMonth(){
   const mi=investMonthIdx;
   ensureMonthIdx(mi);
   const dep=invTotDep(mi),val=invTotVal(mi),div=invTotDiv(mi);
-  const rate=val==null?null:((val+div-dep)/dep*100);
+  const rate=val==null||!dep?null:((val+div-dep)/dep*100);
   return `
   <div class="month-row">
     <button onclick="swipeMonth(-1)">‹</button><span class="mlabel" onclick="openMonthPicker('invest')">${mFull(mi)} ▾</span><button onclick="swipeMonth(1)">›</button>
@@ -1084,20 +1125,21 @@ function viewInvestMonth(){
       ${rate!=null?`<span style="color:${rate>=0?'#8fd4ac':'#f0a8a8'};font-weight:700">${rate>=0?'+':''}${rate.toFixed(1)}% (배당 포함)</span>`:'<span class="sub">평가금 입력 후 수익률 표시</span>'}
     </div>
   </div>
-  ${ACCOUNTS.map((a,ai)=>{const r=accRate(a,mi);
+  <div class="sect" style="margin-top:12px">투자 목록 <span class="more" onclick="openNewInvestment()">＋ 투자 추가</span></div>
+  ${ACCOUNTS.map((a,ai)=>{if(a.start&&a.start>ymOf(mi))return '';const r=accRate(a,mi);
   return `<div class="card">
     <div class="acct" style="border-bottom:0;padding-top:2px">
       <div class="top">
-        <b style="font-size:14.5px;cursor:pointer" onclick="openAccountDetail(${ai})">${a.name}<span class="tag">${a.tag}</span> <span class="goarr">›</span></b>
+        <b style="font-size:14.5px;cursor:pointer" onclick="openAccountDetail(${ai})">${invEsc(a.name)}<span class="tag">${invEsc(a.tag)}</span> <span class="goarr">›</span></b>
         <b style="font-size:15px;cursor:pointer" onclick="openAccountEdit(${ai})">${fmtV(a.vals[mi])}</b>
       </div>
       <div class="btm" style="cursor:pointer" onclick="openAccountEdit(${ai})"><span>원금 ${fmt(a.deps[mi]||0)}원${accountCumDiv(a,mi)?` · 누적배당 ${fmt(accountCumDiv(a,mi))}원`:''}</span><span class="rate">${fmtR(r)}</span></div>
     </div>
     ${a.isa?`<div style="margin-top:6px;border-top:1px solid var(--line);padding-top:4px">
-      ${ISA_ITEMS.map((it,ii)=>{const ir=itemRate(it,mi);
+      ${ISA_ITEMS.map((it,ii)=>{if(it.start&&it.start>ymOf(mi))return "";const ir=itemRate(it,mi);
       return `<div class="acct">
         <div class="top">
-          <b style="font-size:13px;cursor:pointer" onclick="openInvestItem(${ii})">${it.name} <span class="goarr">›</span></b>
+          <b style="font-size:13px;cursor:pointer" onclick="openInvestItem(${ii})">${invEsc(it.name)} <span class="goarr">›</span></b>
           <b style="cursor:pointer" onclick="openItemInput(${ii})">${fmtV(it.vals[mi])}</b>
         </div>
         <div class="btm" style="cursor:pointer" onclick="openItemInput(${ii})"><span>실수익률 ${fmtR(ir)}${(it.divs[mi]||0)?` · 이달 배당 ${fmt(it.divs[mi])}원`:''}</span></div>
@@ -1113,7 +1155,7 @@ function viewInvestMonth(){
 function viewInvestYear(){
   let li=-1; MLABELS.forEach((_,i)=>{if(invTotVal(i)!=null)li=i;});
   const val=li>=0?invTotVal(li):null, dep=invTotDep(li>=0?li:0), div=li>=0?invTotDiv(li):0;
-  const rate=val==null?null:((val+div-dep)/dep*100);
+  const rate=val==null||!dep?null:((val+div-dep)/dep*100);
   const maxV=Math.max(...MLABELS.map((_,i)=>invTotVal(i)||0),1);
   const divMonth=i=>ISA_ITEMS.reduce((s,it)=>s+(it.divs[i]||0),0);
   const divYear=MLABELS.reduce((s,_,i)=>s+divMonth(i),0);
@@ -1136,7 +1178,7 @@ function viewInvestYear(){
   </div>
   <div class="card"><h3>계좌별 수익률 <span class="sub">${li>=0?MLABELS[li]+' 기준':''}</span></h3>
     ${ACCOUNTS.map(a=>{const r=li>=0?accRate(a,li):null;
-    return `<div class="acct"><div class="top"><b>${a.name}<span class="tag">${a.tag}</span></b><span class="rate">${fmtR(r)}</span></div>
+    return `<div class="acct"><div class="top"><b>${invEsc(a.name)}<span class="tag">${invEsc(a.tag)}</span></b><span class="rate">${fmtR(r)}</span></div>
     <div class="btm"><span>원금 ${fmt(a.deps[li>=0?li:0])}원</span><b style="color:var(--ink)">${li>=0&&a.vals[li]!=null?fmt(a.vals[li])+'원':'-'}</b></div></div>`;}).join('')}
   </div>`;
 }
@@ -1148,7 +1190,7 @@ function viewAccountDetail(){
   const maxV=Math.max(...a.vals.map(v=>v||0),1);
   return `
   <div class="card hero">
-    <h3>현재 평가금 <span class="sub">${mKey(mi)}</span></h3>
+    <h3>현재 평가금 <span class="more" style="color:#a8c4b5" onclick="openNewInvestment(${investAcc})">정보 수정</span></h3>
     <div class="big-num">${a.vals[mi]==null?'-':fmt(a.vals[mi])+'원'}</div>
     <div style="display:flex;gap:16px;margin-top:8px;font-size:12.5px">
       <span class="sub">원금 ${fmt(a.deps[mi]||0)}원${accountCumDiv(a,mi)?` · 누적배당 ${fmt(accountCumDiv(a,mi))}원`:''}</span>
@@ -1204,11 +1246,13 @@ function viewInvestItem(){
 
 /* 항목 통합 입력: 원금 + 평가금 + 배당금(수량×주당) 한 번에 */
 function openItemInput(ii,ev){
+  if(investMonthIdx<0)return;
+  ensureMonthIdx(investMonthIdx);
   if(ev)ev.stopPropagation();
   const it=ISA_ITEMS[ii], mi=investMonthIdx;
   $('#sheet').innerHTML=`
   <div class="grab"></div>
-  <h2>${it.name} · ${mKey(mi)}<button class="close" onclick="closeSheet()">✕</button></h2>
+  <h2>${invEsc(it.name)} · ${mKey(mi)}<button class="close" onclick="closeSheet()">✕</button></h2>
   <div class="flabel">투자원금 (누적)</div>
   <div class="frow"><input type="number" id="iiDep" value="${it.deps[mi]??''}"></div>
   <div class="flabel">현재 평가금</div>
@@ -1227,21 +1271,48 @@ function openItemInput(ii,ev){
 function saveItemInput(ii){
   const it=ISA_ITEMS[ii], mi=investMonthIdx;
   const dep=$('#iiDep').value, val=$('#iiVal').value, qty=+$('#iiQty').value||0, per=+$('#iiPer').value||0;
-  if(dep!=='')for(let i=mi;i<it.deps.length;i++)it.deps[i]=+dep;
+  if(dep!==''){const delta=+dep-(it.deps[mi]||0);for(let i=mi;i<it.deps.length;i++)it.deps[i]=(it.deps[i]||0)+delta;}
   if(val!=='')it.vals[mi]=+val;
   if(qty&&per){it.shares=qty;it.divs[mi]=qty*per;}
   else if(qty)it.shares=qty;
   closeSheet();toast('저장되었습니다');render();
 }
 
+/* 독립 투자 등록 및 기본 정보 수정 */
+function invEsc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function openNewInvestment(ai){
+  const a=ai===undefined?null:ACCOUNTS[ai];
+  $('#sheet').innerHTML=`<div class="grab"></div><h2>${a?'투자 정보 수정':'투자 추가'}<button class="close" onclick="closeSheet()">✕</button></h2>
+  <div class="flabel">투자명</div><div class="frow"><input id="newInvName" value="${invEsc(a?.name)}" placeholder="예: 미국 ETF, 발행어음"></div>
+  <div class="flabel">유형</div><div class="frow"><input id="newInvTag" value="${invEsc(a?.tag)}" placeholder="예: 주식, ETF, 연금"></div>
+  ${a?'':`<div class="flabel">투자 시작월</div><div class="frow"><input type="month" id="newInvStart" min="${ymOf(0)}" max="${ymOf(MLABELS.length+FUTURE_M-1)}" value="${TODAY.slice(0,7)}"></div>
+  <div class="flabel">투자원금 · 평가금 (원)</div><div class="frow"><input type="number" min="0" id="newInvDep" placeholder="원금"><input type="number" min="0" id="newInvVal" placeholder="평가금 (선택)"></div>`}
+  <button class="save-btn" onclick="saveNewInvestment(${a?ai:'undefined'})">${a?'수정 저장':'등록'}</button>`;
+  openSheetEl();
+}
+function saveNewInvestment(ai){
+  const name=$('#newInvName').value.trim(),tag=$('#newInvTag').value.trim();
+  if(!name){toast('투자명을 입력하세요');return;}
+  if(ai!==undefined){Object.assign(ACCOUNTS[ai],{name,tag});}
+  else{
+    const start=$('#newInvStart').value, mi=idxOfYm(start), d=$('#newInvDep').value, v=$('#newInvVal').value;
+    if(!start||!Number.isInteger(mi)||mi<0||mi>=MLABELS.length+FUTURE_M||d===''||!Number.isFinite(+d)||+d<0||(v!==''&&(!Number.isFinite(+v)||+v<0))){toast('시작월과 금액을 확인하세요');return;}
+    const n=Math.max(MCOUNT,mi+1);
+    ACCOUNTS.push({name,tag,start,isa:false,cumDiv:0,deps:Array.from({length:n},(_,i)=>i<mi?0:+d),vals:Array.from({length:n},(_,i)=>i===mi&&v!==''?+v:null)});
+    investMonthIdx=mi;
+  }
+  closeSheet();toast('저장되었습니다');render();
+}
 /* 계좌 원금 입금 + 평가금 입력 */
 let editAccIdx=null;
 function openAccountEdit(ai){
+  if(investMonthIdx<0)return;
+  ensureMonthIdx(investMonthIdx);
   editAccIdx=ai;
   const a=ACCOUNTS[ai], mi=investMonthIdx;
   $('#sheet').innerHTML=`
   <div class="grab"></div>
-  <h2>${a.name} · ${mKey(mi)}<button class="close" onclick="closeSheet()">✕</button></h2>
+  <h2>${invEsc(a.name)} · ${mKey(mi)}<button class="close" onclick="closeSheet()">✕</button></h2>
   <div class="flabel">이번 달 입금 추가 (이번 달 기존 입금 ${fmt((a.deps[mi]||0)-(mi>0?(a.deps[mi-1]||0):0))}원)</div>
   <div class="frow"><input type="number" id="accDep" placeholder="추가 입금액 (없으면 비움)"></div>
   <div class="flabel">누적 원금 (직접 수정 가능 · 이후 달에도 반영)</div>
@@ -1258,7 +1329,7 @@ function saveAccount(){
   if(add)for(let i=mi;i<a.deps.length;i++)a.deps[i]=(a.deps[i]||0)+add;
   /* 누적 원금 직접 수정: 추가 입금과 별개로 값이 바뀌었으면 차액을 이후 달까지 반영 */
   const tot=$('#accDepTotal').value;
-  if(tot!==''&&+tot!==before+add){
+  if(tot!==''&&+tot!==before){
     const diff=+tot-(a.deps[mi]||0);
     for(let i=mi;i<a.deps.length;i++)a.deps[i]=(a.deps[i]||0)+diff;
   }
@@ -1270,6 +1341,8 @@ function saveAccount(){
 /* ISA 항목 추가/수정/삭제 */
 let editItemIdx=null;
 function openItemEdit(ii){
+  if(investMonthIdx<0){toast("2026년 이전 데이터는 수정할 수 없어요");return;}
+  ensureMonthIdx(investMonthIdx);
   editItemIdx=(ii===undefined)?null:ii;
   const it=editItemIdx!==null?ISA_ITEMS[editItemIdx]:null, mi=investMonthIdx;
   $('#sheet').innerHTML=`
@@ -1292,10 +1365,12 @@ function saveItem(){
   if(editItemIdx!==null){
     const it=ISA_ITEMS[editItemIdx];
     it.name=name; it.shares=shares;
-    for(let i=mi;i<it.deps.length;i++){it.deps[i]=dep;it.vals[i]=val;}
-    it.vals[mi]=val;
+    const delta=dep-(it.deps[mi]||0);
+    if($('#itDep').value!=='')for(let i=mi;i<it.deps.length;i++)it.deps[i]=(it.deps[i]||0)+delta;
+    if($('#itVal').value!=='')it.vals[mi]=val;
   }else{
-    ISA_ITEMS.push({name,deps:MLABELS.map(()=>dep),vals:MLABELS.map(()=>val),divs:MLABELS.map(()=>0),shares,divBase:0});
+    const n=Math.max(MCOUNT,mi+1);
+    ISA_ITEMS.push({name,start:ymOf(mi),deps:Array.from({length:n},(_,i)=>i<mi?0:dep),vals:Array.from({length:n},(_,i)=>i===mi&&$('#itVal').value!==''?val:null),divs:Array(n).fill(0),shares,divBase:0});
   }
   closeSheet();toast('저장되었습니다');render();
 }
@@ -1784,7 +1859,7 @@ function openInvestInput(){
   $('#sheet').innerHTML=`
   <div class="grab"></div>
   <h2>${mKey(mi)} 일괄 입력<button class="close" onclick="closeSheet()">✕</button></h2>
-  ${ACCOUNTS.map((a,i)=>`<div class="batchrow"><span class="bn">${a.name}</span><input type="number" data-a="${i}" placeholder="입력전" value="${a.vals[mi]??''}"></div>`).join('')}
+  ${ACCOUNTS.map((a,i)=>`<div class="batchrow"><span class="bn">${invEsc(a.name)}</span><input type="number" data-a="${i}" placeholder="입력전" value="${a.vals[mi]??''}"></div>`).join('')}
   <button class="save-btn" style="margin-top:14px" onclick="saveInvestInput()">저장</button>
   <div class="note" style="padding:8px 0 0">ISA 하위 항목은 계좌 카드에서 개별 입력</div>`;
   openSheetEl();
@@ -1956,7 +2031,7 @@ function viewSettings(){
   ${row('데이터 내보내기','전체 지출 CSV','exportAllCsv()')}
   <div class="check ${driveOn()?'done':'todo'}" onclick="openConfigEdit()"><div class="st">${driveOn()?'✓':'·'}</div><div class="tx">구글 드라이브 동기화</div><span class="hint">${driveOn()?'연결됨':'미연결'} ›</span></div>
   </div>
-  <div class="note">가계부 v0.17 · 구글 드라이브 자동 동기화 · ${syncLabel()}</div>`;
+  <div class="note">가계부 v0.19 · 구글 드라이브 자동 동기화 · ${syncLabel()}</div>`;
 }
 
 /* 결산 체크리스트 관리 */
@@ -2149,6 +2224,7 @@ function openConfigEdit(){
   openSheetEl();
 }
 const SYNC_COLS={
+  report_notes:{get:()=>[REPORT_NOTES],set:v=>{REPORT_NOTES=v[0]||{};}},
   transactions:{get:()=>TXNS,set:v=>TXNS=v},
   works:{get:()=>WORKS,set:v=>WORKS=v},
   accounts:{get:()=>ACCOUNTS,set:v=>ACCOUNTS=v},
